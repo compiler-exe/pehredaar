@@ -4,7 +4,6 @@
 // The data is read at request time inside <Suspense> (Cache Components).
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
@@ -20,6 +19,7 @@ import {
   type TriggeredBy,
 } from "@/lib/report-data";
 import { decideApproval } from "./actions";
+import { ApprovalButtons } from "./approval-buttons";
 
 // Soft pills: a tinted background with darker text of the same hue. The pill
 // always shows the word too, so colour is never the only signal.
@@ -54,10 +54,6 @@ const CARD_CLASS = "rounded-[12px] border border-border shadow-none ring-0 py-4 
 // Display type: Bricolage Grotesque with slightly tight tracking.
 const DISPLAY = "font-display tracking-[-0.02em]";
 const CARD_SIDES = "px-5";
-
-// Both approval buttons: at least 44px tall, visible keyboard focus ring.
-const ACTION_BUTTON_CLASS =
-  "h-11 min-w-28 rounded-xl px-5 text-[17px] font-normal transition-colors duration-150 focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 
 const timeFormat = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium",
@@ -155,8 +151,15 @@ function buildSummary(report: Report, now: number): Summary {
       `${plural(unverifiedCount, "finding")} not yet verified.`,
     );
   }
-  if (blockedCount > 0) {
-    details.push(`${plural(blockedCount, "out-of-scope request")} blocked.`);
+  // "approval_check" rows are approvals the server refused to run early,
+  // not scope blocks, so they get their own clause.
+  const outOfScopeCount = report.blocked.filter((b) => b.source !== "approval_check").length;
+  const refusedEarlyCount = report.blocked.filter((b) => b.source === "approval_check").length;
+  if (outOfScopeCount > 0) {
+    details.push(`${plural(outOfScopeCount, "out-of-scope request")} blocked.`);
+  }
+  if (refusedEarlyCount > 0) {
+    details.push(`${plural(refusedEarlyCount, "early execution")} refused.`);
   }
   if (skippedCount > 0) {
     details.push(`${plural(skippedCount, "approval")} skipped after 15 minutes with no answer.`);
@@ -495,24 +498,7 @@ function ApprovalState({ approval, now }: { approval: Approval; now: number }) {
     <form action={decideApproval} className="flex flex-wrap gap-3">
       <input type="hidden" name="run_id" value={approval.runId} />
       <input type="hidden" name="approval_id" value={approval.id} />
-      {/* Approve is the only prominent button; Reject is a quiet grey one. */}
-      <Button
-        type="submit"
-        name="decision"
-        value="approved"
-        className={`${ACTION_BUTTON_CLASS} font-semibold hover:bg-[color-mix(in_srgb,var(--primary),black_12%)]`}
-      >
-        Approve
-      </Button>
-      <Button
-        type="submit"
-        name="decision"
-        value="rejected"
-        variant="secondary"
-        className={ACTION_BUTTON_CLASS}
-      >
-        Reject
-      </Button>
+      <ApprovalButtons />
     </form>
   );
 }
