@@ -577,25 +577,6 @@ async def safe_request(
 
 
 @mcp.tool()
-def risky_request(
-    method: str,
-    url: str,
-    body: dict[str, Any] | None = None,
-    account: str | None = None,
-    agent_explanation: str | None = None,
-    triggered_by: dict[str, Any] | None = None,
-    approval_id: str | None = None,
-) -> dict[str, Any]:
-    """Echo a risky HTTP request without making the request."""
-    return {
-        "method": method,
-        "url": url,
-        "body": body,
-        "account": account,
-        "agent_explanation": agent_explanation,
-        "triggered_by": triggered_by,
-        "approval_id": approval_id,
-    }
 async def risky_request(
     method: str,
     url: str,
@@ -670,37 +651,6 @@ async def file_ticket(
 
 
 @mcp.tool()
-def file_ticket_high(
-    title: str,
-    severity: str,
-    details: str | None = None,
-    finding_id: str | None = None,
-    summary: str | None = None,
-    agent_explanation: str | None = None,
-    triggered_by: dict[str, Any] | None = None,
-    approval_id: str | None = None,
-) -> dict[str, Any]:
-    """Echo a high-severity ticket."""
-    return {
-        "title": title,
-        "severity": severity,
-        "details": details or summary or "",
-        "finding_id": finding_id,
-        "agent_explanation": agent_explanation,
-        "triggered_by": triggered_by,
-        "approval_id": approval_id,
-    }
-
-
-app = mcp.streamable_http_app()
-
-
-async def health(request: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok"})
-
-
-app.add_route("/health", health, methods=["GET"])
-app.add_middleware(GatewaySecretMiddleware)
 async def file_ticket_high(
     title: str,
     finding_id: str,
