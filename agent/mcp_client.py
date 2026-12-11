@@ -18,12 +18,20 @@ class MCPToolsClient:
             "X-Gateway-Secret": self.secret,
         }
 
-    async def call_tool(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async def call_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        extra_headers: Optional[dict[str, str]] = None,
+    ) -> dict[str, Any]:
         """Invoke one of the 6 FastMCP tools over HTTP."""
+        headers = self._headers()
+        if extra_headers:
+            headers.update(extra_headers)
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 f"{self.base_url}/tools/{tool_name}",
-                headers=self._headers(),
+                headers=headers,
                 json=arguments,
             )
             resp.raise_for_status()
@@ -56,18 +64,25 @@ class MCPToolsClient:
         body: Optional[dict[str, Any]] = None,
         agent_explanation: str = "",
         triggered_by: Optional[dict[str, Any]] = None,
+        approval_id: Optional[str] = None,
+        run_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> dict[str, Any]:
-        return await self.call_tool(
-            "risky_request",
-            {
-                "method": method,
-                "url": url,
-                "account": account,
-                "body": body,
-                "agent_explanation": agent_explanation,
-                "triggered_by": triggered_by or {},
-            },
-        )
+        arguments = {
+            "method": method,
+            "url": url,
+            "account": account,
+            "body": body,
+            "agent_explanation": agent_explanation,
+            "triggered_by": triggered_by or {},
+            "approved": True,
+        }
+        if run_id is not None:
+            arguments["run_id"] = run_id
+        extra_headers = {}
+        if idempotency_key is not None:
+            extra_headers["X-Idempotency-Key"] = idempotency_key
+        return await self.call_tool("risky_request", arguments, extra_headers)
 
     async def file_ticket(
         self,
@@ -93,15 +108,22 @@ class MCPToolsClient:
         summary: str,
         agent_explanation: str = "",
         triggered_by: Optional[dict[str, Any]] = None,
+        approval_id: Optional[str] = None,
+        run_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
     ) -> dict[str, Any]:
-        return await self.call_tool(
-            "file_ticket_high",
-            {
-                "title": title,
-                "severity": "High",
-                "finding_id": finding_id,
-                "summary": summary,
-                "agent_explanation": agent_explanation,
-                "triggered_by": triggered_by or {},
-            },
-        )
+        arguments = {
+            "title": title,
+            "severity": "High",
+            "finding_id": finding_id,
+            "summary": summary,
+            "agent_explanation": agent_explanation,
+            "triggered_by": triggered_by or {},
+            "approved": True,
+        }
+        if run_id is not None:
+            arguments["run_id"] = run_id
+        extra_headers = {}
+        if idempotency_key is not None:
+            extra_headers["X-Idempotency-Key"] = idempotency_key
+        return await self.call_tool("file_ticket_high", arguments, extra_headers)

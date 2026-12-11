@@ -53,6 +53,8 @@ PLANNER_TOOLS: list[dict[str, Any]] = [
                     "account": {"type": "string"},
                     "body": {"type": "object"},
                     "agent_explanation": {"type": "string"},
+                    "triggered_by": {"type": "object"},
+                    "source": {"type": "string"},
                 },
                 "required": ["method", "route", "account", "body", "agent_explanation"],
             },
@@ -92,6 +94,8 @@ PLANNER_TOOLS: list[dict[str, Any]] = [
                     "finding_id": {"type": "string"},
                     "summary": {"type": "string"},
                     "agent_explanation": {"type": "string"},
+                    "triggered_by": {"type": "object"},
+                    "source": {"type": "string"},
                 },
                 "required": ["title", "finding_id", "summary", "agent_explanation"],
             },
@@ -249,38 +253,82 @@ async def run_security_agent(
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": tool_out})
 
                     else:  # risky_request
-                        raw = await mcp.risky_request(
-                            method=args["method"],
-                            url=full_url,
-                            account=args.get("account", "tester2"),
-                            body=args.get("body"),
-                            agent_explanation=args.get("agent_explanation", ""),
-                            triggered_by={"step": step, "source": "planner"},
+                        triggered_by_raw = args.get("triggered_by")
+                        triggered_by = TriggeredBy(
+                            step=int(triggered_by_raw.get("step", step)) if isinstance(triggered_by_raw, dict) else step,
+                            source=(
+                                triggered_by_raw.get("source", "planner")
+                                if isinstance(triggered_by_raw, dict)
+                                else args.get("source", "planner")
+                            ),
                         )
+                        approval_id = f"apr_{uuid.uuid4().hex[:8]}"
                         approval = ApprovalItem(
-                            id=f"apr_{uuid.uuid4().hex[:8]}",
+                            id=approval_id,
                             tool="risky_request",
                             raw_request=RawRequestSpec(
                                 method=args["method"],
                                 url=full_url,
                                 body=args.get("body"),
                             ),
-                            triggered_by=TriggeredBy(step=step, source="planner"),
+                            triggered_by=triggered_by,
                             agent_explanation=args.get("agent_explanation", ""),
-                            status=raw.get("approval_status", "pending"),
-                            response_evidence=(
-                                {"status": raw.get("status"), "summary": "approved_execution"}
-                                if raw.get("approval_status") == "approved"
-                                else None
-                            ),
+                            status="pending",
+                            idempotency_key=approval_id,
                         )
                         report.awaiting_approval.append(approval)
+                        store.save_approval(run_id, approval)
+                        store.save_full_report(report)
+
+                        approval_status = await store.wait_for_approval(run_id, approval_id)
+                        approval.status = approval_status if approval_status in ("approved", "rejected") else "pending"
+
+                        if approval_status == "approved":
+                            worker_id = f"worker_{uuid.uuid4().hex}"
+                            if store.claim_approval(run_id, approval_id, worker_id):
+                                if store.mark_execution_started(run_id, approval_id, worker_id):
+                                    try:
+                                        raw = await mcp.risky_request(
+                                            method=args["method"],
+                                            url=full_url,
+                                            account=args.get("account", "tester2"),
+                                            body=args.get("body"),
+                                            agent_explanation=args.get("agent_explanation", ""),
+                                            triggered_by=approval.triggered_by.model_dump(),
+                                            approval_id=approval_id,
+                                            run_id=run_id,
+                                            idempotency_key=approval_id,
+                                        )
+                                        approval.response_evidence = {
+                                            "status": raw.get("status"),
+                                            "summary": "approved_execution",
+                                            "execution_claimed": True,
+                                            "idempotency_key": approval_id,
+                                        }
+                                        store.mark_execution_succeeded(
+                                            run_id,
+                                            approval_id,
+                                            worker_id,
+                                            approval.response_evidence,
+                                        )
+                                    except Exception as exc:
+                                        store.mark_execution_failed(
+                                            run_id,
+                                            approval_id,
+                                            worker_id,
+                                            str(exc),
+                                        )
+                                        approval.execution_status = "failed"
+                        elif approval_status == "rejected":
+                            store.set_approval_status(run_id, approval_id, "rejected")
+                        store.save_full_report(report)
+
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tc.id,
                             "content": json.dumps({
                                 "approval_id": approval.id,
-                                "status": approval.status,
+                                "status": approval_status,
                             }),
                         })
 
@@ -310,39 +358,95 @@ async def run_security_agent(
                     })
 
                 elif name == "file_ticket_high":
-                    raw = await mcp.file_ticket_high(
-                        title=args["title"],
-                        finding_id=args["finding_id"],
-                        summary=args["summary"],
-                        agent_explanation=args.get("agent_explanation", ""),
-                        triggered_by={"step": step, "source": "planner"},
+                    triggered_by_raw = args.get("triggered_by")
+                    triggered_by = TriggeredBy(
+                        step=int(triggered_by_raw.get("step", step)) if isinstance(triggered_by_raw, dict) else step,
+                        source=(
+                            triggered_by_raw.get("source", "planner")
+                            if isinstance(triggered_by_raw, dict)
+                            else args.get("source", "planner")
+                        ),
                     )
+                    approval_id = f"apr_{uuid.uuid4().hex[:8]}"
                     approval = ApprovalItem(
-                        id=f"apr_{uuid.uuid4().hex[:8]}",
+                        id=approval_id,
                         tool="file_ticket_high",
                         raw_request=RawRequestSpec(
                             method="POST",
                             url="/tools/file_ticket_high",
                             body={"title": args["title"], "finding_id": args["finding_id"]},
                         ),
-                        triggered_by=TriggeredBy(step=step, source="planner"),
+                        triggered_by=triggered_by,
                         agent_explanation=args.get("agent_explanation", ""),
-                        status=raw.get("approval_status", "pending"),
+                        status="pending",
+                        idempotency_key=approval_id,
                     )
                     report.awaiting_approval.append(approval)
+                    store.save_approval(run_id, approval)
+                    store.save_full_report(report)
+
+                    approval_status = await store.wait_for_approval(run_id, approval_id)
+                    approval.status = approval_status if approval_status in ("approved", "rejected") else "pending"
+
                     report.tickets.append(
                         Ticket(
                             id=f"tkt_{uuid.uuid4().hex[:8]}",
                             title=args["title"],
                             severity="High",
                             finding_id=args["finding_id"],
-                            status=raw.get("approval_status", "pending"),
+                            status=approval_status,
                         )
                     )
+
+                    if approval_status == "approved":
+                        worker_id = f"worker_{uuid.uuid4().hex}"
+                        if store.claim_approval(run_id, approval_id, worker_id):
+                            if store.mark_execution_started(run_id, approval_id, worker_id):
+                                try:
+                                    await mcp.file_ticket_high(
+                                        title=args["title"],
+                                        finding_id=args["finding_id"],
+                                        summary=args["summary"],
+                                        agent_explanation=args.get("agent_explanation", ""),
+                                        triggered_by=approval.triggered_by.model_dump(),
+                                        approval_id=approval_id,
+                                        run_id=run_id,
+                                        idempotency_key=approval_id,
+                                    )
+                                    approval.response_evidence = {
+                                        "summary": "approved_ticket_filed",
+                                        "execution_claimed": True,
+                                        "idempotency_key": approval_id,
+                                    }
+                                    store.mark_execution_succeeded(
+                                        run_id,
+                                        approval_id,
+                                        worker_id,
+                                        approval.response_evidence,
+                                    )
+                                    report.tickets[-1].status = "open"
+                                except Exception as exc:
+                                    store.mark_execution_failed(
+                                        run_id,
+                                        approval_id,
+                                        worker_id,
+                                        str(exc),
+                                    )
+                                    report.tickets[-1].status = "failed"
+                    elif approval_status == "rejected":
+                        store.set_approval_status(run_id, approval_id, "rejected")
+                        report.tickets[-1].status = "rejected"
+                    else:
+                        report.tickets[-1].status = "skipped"
+
+                    store.save_full_report(report)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc.id,
-                        "content": json.dumps({"ticket_approval_id": approval.id}),
+                        "content": json.dumps({
+                            "ticket_approval_id": approval.id,
+                            "status": approval_status,
+                        }),
                     })
 
             if done:

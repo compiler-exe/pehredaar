@@ -28,6 +28,8 @@ class Settings:
 
     MAX_STEPS: int = int(os.getenv("MAX_STEPS", "25"))
     MAX_MINUTES: int = int(os.getenv("MAX_MINUTES", "20"))
+    APPROVAL_TIMEOUT_SECONDS: int = int(os.getenv("APPROVAL_TIMEOUT_SECONDS", "900"))
+    APPROVAL_POLL_SECONDS: float = float(os.getenv("APPROVAL_POLL_SECONDS", "1"))
     SKILLS_DIR: Path = ROOT_DIR / "skills"
 
 

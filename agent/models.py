@@ -36,6 +36,16 @@ class ApprovalItem(BaseModel):
     agent_explanation: str
     status: Literal["pending", "approved", "rejected"] = "pending"
     response_evidence: Optional[dict[str, Any]] = None
+    created_at: Optional[str] = None
+    decided_at: Optional[str] = None
+    execution_status: Literal["not_started", "claimed", "running", "succeeded", "failed", "skipped"] = "not_started"
+    execution_claimed_at: Optional[str] = None
+    execution_started_at: Optional[str] = None
+    execution_finished_at: Optional[str] = None
+    execution_worker_id: Optional[str] = None
+    execution_attempt: int = 0
+    execution_error: Optional[str] = None
+    idempotency_key: Optional[str] = None
 
 
 class BlockedItem(BaseModel):
